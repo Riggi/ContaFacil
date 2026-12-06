@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- COLORES PRINCIPALES -->
+    <color name="navy">#17324D</color>
+    <color name="navy_dark">#10253A</color>
+    <color name="teal">#12AFA0</color>
+
+    <!-- FONDOS -->
+    <color name="background">#F3F6FA</color>
+    <color name="surface">#FFFFFF</color>
+
+    <!-- TEXTOS -->
+    <color name="text_primary">#23384D</color>
+    <color name="text_secondary">#66788A</color>
+
+    <!-- BORDES -->
+    <color name="border">#DCE5ED</color>
+
+    <!-- ESTADOS -->
+    <color name="red">#B42318</color>
+    <color name="red_light">#FDECEC</color>
+    <color name="green">#16794B</color>
+    <color name="green_light">#E8F6EE</color>
+    <color name="amber">#B45309</color>
+    <color name="blue_light">#EAF1F7</color>
+
+    <!-- CAMPOS DE TEXTO -->
+    <color name="input_background">#F2F5F9</color>
+    <color name="input_stroke_normal">#A8B7C8</color>
+    <color name="input_stroke_focused">#12AFA0</color>
+    <color name="input_text">#17324D</color>
+    <color name="input_hint">#66788A</color>
+
+    <!-- BOTON CANCELAR -->
+    <color name="dialog_cancel_background">#EAF0F6</color>
+    <color name="dialog_cancel_text">#17324D</color>
+
+    <!-- BOTONES DE CONFIRMACION -->
+    <color name="dialog_confirm_background">#C0392B</color>
+    <color name="dialog_confirm_text">#FFFFFF</color>
+
+</resources>
