@@ -2,6 +2,7 @@ package com.upiicsa.contafacil
 
 import com.upiicsa.contafacil.data.cloud.CloudMediaListResult
 import com.upiicsa.contafacil.data.cloud.CloudPdfMediaPayload
+import com.upiicsa.contafacil.data.cloud.CloudPushResult
 import com.upiicsa.contafacil.data.cloud.CloudSyncResult
 import com.upiicsa.contafacil.data.repository.AccountingRepository
 import com.upiicsa.contafacil.data.repository.SyncState
@@ -9,6 +10,7 @@ import com.upiicsa.contafacil.domain.SessionData
 import com.upiicsa.contafacil.domain.UserRole
 import com.upiicsa.contafacil.hardware.LocationCaptureResult
 import com.upiicsa.contafacil.hardware.LocationProvider
+import com.upiicsa.contafacil.ui.dialogs.PdfExportDestination
 import com.upiicsa.contafacil.ui.main.FormField
 import com.upiicsa.contafacil.ui.main.MainUiEvent
 import com.upiicsa.contafacil.ui.main.MainViewModel
@@ -266,29 +268,50 @@ class ViewModelsTest {
         assertEquals("CDMX (19.3958, -99.0916)", viewModel.uiState.value.locationLabel)
         assertEquals(0L, viewModel.uiState.value.report?.position?.differenceCents)
 
+        // Al pulsar exportar pregunta el destino (local, nube o ambos)
         viewModel.onExportPdfClicked()
         advanceUntilIdle()
+        assertTrue(events.any { it is ReportsUiEvent.ShowPdfExportDestinationDialog })
 
-        val launchEvent = events.filterIsInstance<ReportsUiEvent.LaunchCreatePdf>().single()
-        assertEquals("Estados_Financieros_Comercial_Norte.pdf", launchEvent.suggestedFileName)
+        // 1) Elegir SOLO LOCAL no sube a la nube
+        viewModel.onExportDestinationSelected(PdfExportDestination.LOCAL_ONLY)
+        advanceUntilIdle()
+        val launchLocalOnly = events.filterIsInstance<ReportsUiEvent.LaunchCreatePdf>().last()
+        assertEquals("Estados_Financieros_Comercial_Norte.pdf", launchLocalOnly.suggestedFileName)
 
+        val localOnlyBuffer = ByteArrayOutputStream()
+        viewModel.exportPdf { localOnlyBuffer }
+        advanceUntilIdle()
+        assertEquals(null, repo.lastStagedPdfName)
+        assertTrue(localOnlyBuffer.toString().contains("Comercial Norte"))
+
+        // 2) Elegir LOCAL Y NUBE guarda archivo y respalda en la nube
+        viewModel.onExportDestinationSelected(PdfExportDestination.LOCAL_AND_CLOUD)
+        advanceUntilIdle()
         val buffer = ByteArrayOutputStream()
         viewModel.exportPdf { buffer }
         advanceUntilIdle()
 
         assertEquals("CDMX (19.3958, -99.0916)", capturedLocation)
-        assertTrue(buffer.toString().contains("Comercial Norte"))
         assertEquals("Estados_Financieros_Comercial_Norte.pdf", repo.lastStagedPdfName)
         assertTrue((repo.lastStagedPdfBytes?.size ?: 0) > 0)
-        assertTrue(events.any { it is ReportsUiEvent.ShowSnackbar && it.message.contains("PDF guardado") })
         assertTrue(events.any { it is ReportsUiEvent.RequestPdfSavedNotification })
 
-        // Consultar PDFs en la nube abre el listado con el PDF respaldado
+        // 3) Elegir SOLO NUBE respalda directo sin pedir SAF
+        repo.lastStagedPdfName = null
+        viewModel.onExportDestinationSelected(PdfExportDestination.CLOUD_ONLY)
+        advanceUntilIdle()
+        assertEquals("Estados_Financieros_Comercial_Norte.pdf", repo.lastStagedPdfName)
+
+        // Consultar y borrar PDFs en la nube
         viewModel.onViewCloudPdfsClicked()
         advanceUntilIdle()
         val cloudDialog = events.filterIsInstance<ReportsUiEvent.ShowCloudPdfsDialog>().single()
         assertEquals(1, cloudDialog.items.size)
-        assertEquals("Estados_Financieros_Comercial_Norte.pdf", cloudDialog.items.first().fileName)
+
+        viewModel.confirmDeleteCloudPdf(cloudDialog.items.first().id)
+        advanceUntilIdle()
+        assertTrue(repo.cloudPdfs.isEmpty())
 
         collectJob.cancel()
     }
@@ -303,6 +326,7 @@ class ViewModelsTest {
 
         var lastStagedPdfName: String? = null
         var lastStagedPdfBytes: ByteArray? = null
+        val cloudPdfs = mutableListOf<CloudPdfMediaPayload>()
 
         override suspend fun ensureMigrated() = Unit
         override suspend fun getSessionSnapshot(): SessionData = session.value
@@ -351,19 +375,32 @@ class ViewModelsTest {
         ) {
             lastStagedPdfName = fileName
             lastStagedPdfBytes = pdfBytes
-        }
-
-        override suspend fun fetchCloudPdfs(): CloudMediaListResult {
-            val bytes = lastStagedPdfBytes ?: return CloudMediaListResult.Success(emptyList())
-            val item = CloudPdfMediaPayload.fromBytes(
-                workspaceId = "equipo_esrsf",
-                fileName = lastStagedPdfName ?: "Estados_Financieros.pdf",
-                pdfBytes = bytes,
-                updatedAtMillis = 1_000L
+            cloudPdfs.clear()
+            cloudPdfs.add(
+                CloudPdfMediaPayload.fromBytes(
+                    workspaceId = "equipo_esrsf",
+                    fileName = fileName,
+                    pdfBytes = pdfBytes,
+                    updatedAtMillis = 1_000L,
+                    company = company,
+                    period = period
+                )
             )
-            return CloudMediaListResult.Success(listOf(item))
         }
 
-        override suspend fun syncWithCloud(): CloudSyncResult = CloudSyncResult.NotConfigured
+        override suspend fun fetchCloudPdfs(): CloudMediaListResult =
+            CloudMediaListResult.Success(cloudPdfs.toList())
+
+        override suspend fun deleteCloudPdf(pdfId: String): CloudPushResult {
+            cloudPdfs.removeAll { it.id == pdfId }
+            return CloudPushResult.Success
+        }
+
+        override suspend fun deleteAllCloudPdfs(): CloudPushResult {
+            cloudPdfs.clear()
+            return CloudPushResult.Success
+        }
+
+        override suspend fun syncWithCloud(): CloudSyncResult = CloudSyncResult.PushedLocal(1_000L)
     }
 }

@@ -9,6 +9,7 @@ import com.upiicsa.contafacil.AccountingCalculator
 import com.upiicsa.contafacil.Money
 import com.upiicsa.contafacil.data.cloud.CloudMediaListResult
 import com.upiicsa.contafacil.data.cloud.CloudPdfMediaPayload
+import com.upiicsa.contafacil.data.cloud.CloudPushResult
 import com.upiicsa.contafacil.data.repository.AccountingRepository
 import com.upiicsa.contafacil.domain.AccountCatalogSearch
 import com.upiicsa.contafacil.domain.SessionData
@@ -267,8 +268,95 @@ class MainViewModel(
 
                 is CloudMediaListResult.Success -> {
                     cachedCloudPdfs = result.items
-                    _events.emit(MainUiEvent.ShowCloudPdfsDialog(result.items))
+                    _events.emit(
+                        MainUiEvent.ShowCloudPdfsDialog(
+                            items = result.items,
+                            canDelete = _uiState.value.canEdit
+                        )
+                    )
                 }
+            }
+        }
+    }
+
+    fun onDeleteCloudPdfRequested(pdfId: String, fileName: String) {
+        if (!ensureCanEdit()) return
+        _events.tryEmit(MainUiEvent.ShowConfirmDeleteCloudPdfDialog(pdfId, fileName))
+    }
+
+    fun onDeleteAllCloudPdfsRequested() {
+        if (!ensureCanEdit()) return
+        _events.tryEmit(MainUiEvent.ShowConfirmDeleteCloudPdfDialog(null, null))
+    }
+
+    fun confirmDeleteCloudPdf(pdfId: String) {
+        if (!ensureCanEdit()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCloudPdfs = true) }
+            val result = repository.deleteCloudPdf(pdfId)
+            _uiState.update { it.copy(isLoadingCloudPdfs = false) }
+            handleCloudDeleteResult(
+                result = result,
+                successMessage = "PDF eliminado de la nube.",
+                onSuccess = {
+                    cachedCloudPdfs = cachedCloudPdfs.filterNot { it.id == pdfId }
+                }
+            )
+        }
+    }
+
+    fun confirmDeleteAllCloudPdfs() {
+        if (!ensureCanEdit()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCloudPdfs = true) }
+            val result = repository.deleteAllCloudPdfs()
+            _uiState.update { it.copy(isLoadingCloudPdfs = false) }
+            handleCloudDeleteResult(
+                result = result,
+                successMessage = "Todos los PDFs de la nube fueron eliminados.",
+                onSuccess = {
+                    cachedCloudPdfs = emptyList()
+                }
+            )
+        }
+    }
+
+    private suspend fun handleCloudDeleteResult(
+        result: CloudPushResult,
+        successMessage: String,
+        onSuccess: () -> Unit
+    ) {
+        when (result) {
+            CloudPushResult.Success -> {
+                onSuccess()
+                _events.emit(MainUiEvent.ShowSnackbar(successMessage))
+            }
+
+            CloudPushResult.NotConfigured -> {
+                _events.emit(
+                    MainUiEvent.ShowSnackbar(
+                        "La sincronización en la nube no está configurada.",
+                        isLong = true
+                    )
+                )
+            }
+
+            is CloudPushResult.NetworkError -> {
+                _events.emit(
+                    MainUiEvent.ShowSnackbar(
+                        "Sin conexión a internet para borrar PDFs de la nube.",
+                        isLong = true
+                    )
+                )
+            }
+
+            is CloudPushResult.HttpError -> {
+                _events.emit(
+                    MainUiEvent.ShowSnackbar(
+                        "No se pudo eliminar de la nube (HTTP ${result.code}).",
+                        isLong = true
+                    )
+                )
             }
         }
     }

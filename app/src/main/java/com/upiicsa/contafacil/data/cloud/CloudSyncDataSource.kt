@@ -138,4 +138,6 @@ interface CloudSyncDataSource {
     suspend fun pushSession(payload: CloudSessionPayload): CloudPushResult
     suspend fun uploadPdfMedia(payload: CloudPdfMediaPayload): CloudPushResult
     suspend fun fetchPdfMediaList(workspaceId: String): CloudMediaListResult
+    suspend fun deletePdfMedia(workspaceId: String, mediaId: String): CloudPushResult
+    suspend fun deleteAllPdfMedia(workspaceId: String): CloudPushResult
 }

@@ -8,7 +8,10 @@ import com.upiicsa.contafacil.FinancialReport
 import com.upiicsa.contafacil.PdfReportGenerator
 import com.upiicsa.contafacil.data.cloud.CloudMediaListResult
 import com.upiicsa.contafacil.data.cloud.CloudPdfMediaPayload
+import com.upiicsa.contafacil.data.cloud.CloudPushResult
+import com.upiicsa.contafacil.data.cloud.CloudSyncResult
 import com.upiicsa.contafacil.data.repository.AccountingRepository
+import com.upiicsa.contafacil.ui.dialogs.PdfExportDestination
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -60,6 +63,7 @@ class ReportsViewModel(
 
     private var initialized = false
     private var pendingNotification = false
+    private var pendingExportDestination = PdfExportDestination.LOCAL_AND_CLOUD
     private var cachedCloudPdfs: List<CloudPdfMediaPayload> = emptyList()
 
     fun initialize(
@@ -88,6 +92,7 @@ class ReportsViewModel(
                 elaboratedBy = elaboratedBy,
                 authorizedBy = authorizedBy,
                 locationLabel = locationLabel,
+                canEdit = session.userRole.canEdit,
                 report = report,
                 isExporting = false
             )
@@ -98,8 +103,25 @@ class ReportsViewModel(
         val state = _uiState.value
         if (!state.isLoaded || state.report == null || state.isExporting) return
 
-        val suggestedFileName = buildSuggestedPdfFileName(state.company)
-        _events.tryEmit(ReportsUiEvent.LaunchCreatePdf(suggestedFileName))
+        _events.tryEmit(ReportsUiEvent.ShowPdfExportDestinationDialog)
+    }
+
+    fun onExportDestinationSelected(destination: PdfExportDestination) {
+        val state = _uiState.value
+        if (!state.isLoaded || state.report == null || state.isExporting) return
+
+        pendingExportDestination = destination
+        when (destination) {
+            PdfExportDestination.LOCAL_ONLY,
+            PdfExportDestination.LOCAL_AND_CLOUD -> {
+                val suggestedFileName = buildSuggestedPdfFileName(state.company)
+                _events.tryEmit(ReportsUiEvent.LaunchCreatePdf(suggestedFileName))
+            }
+
+            PdfExportDestination.CLOUD_ONLY -> {
+                exportPdfToCloudOnly()
+            }
+        }
     }
 
     fun onPdfPickerUnavailable() {
@@ -123,23 +145,14 @@ class ReportsViewModel(
         val state = _uiState.value
         val report = state.report ?: return
         val fileName = buildSuggestedPdfFileName(state.company)
+        val shouldUploadToCloud = pendingExportDestination == PdfExportDestination.LOCAL_AND_CLOUD
 
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true) }
 
             val result = withContext(ioDispatcher) {
                 runCatching {
-                    val buffer = ByteArrayOutputStream()
-                    pdfReportWriter.write(
-                        output = buffer,
-                        company = state.company,
-                        period = state.period,
-                        report = report,
-                        elaboratedBy = state.elaboratedBy,
-                        authorizedBy = state.authorizedBy,
-                        locationLabel = state.locationLabel
-                    )
-                    val pdfBytes = buffer.toByteArray()
+                    val pdfBytes = generatePdfBytes(state, report)
 
                     val outputStream = openOutputStream()
                         ?: throw IllegalStateException("No se pudo abrir el archivo de destino.")
@@ -156,24 +169,37 @@ class ReportsViewModel(
 
             result.fold(
                 onSuccess = { pdfBytes ->
-                    // Encolar el PDF como respaldo multimedia offline-first hacia la nube.
-                    repository.stagePdfForCloudSync(
-                        fileName = fileName,
-                        pdfBytes = pdfBytes,
-                        company = state.company,
-                        period = state.period
-                    )
-                    // Intentar subida inmediata en segundo plano si hay red.
-                    viewModelScope.launch {
-                        repository.syncWithCloud()
+                    if (shouldUploadToCloud) {
+                        repository.stagePdfForCloudSync(
+                            fileName = fileName,
+                            pdfBytes = pdfBytes,
+                            company = state.company,
+                            period = state.period
+                        )
+                        val syncResult = repository.syncWithCloud()
+                        val msg = when (syncResult) {
+                            is CloudSyncResult.NetworkError ->
+                                "PDF guardado localmente. Sin red: se subirá a la nube al reconectar."
+
+                            CloudSyncResult.NotConfigured ->
+                                "PDF guardado localmente."
+
+                            is CloudSyncResult.HttpError ->
+                                "PDF guardado localmente (nube pendiente HTTP ${syncResult.code})."
+
+                            else ->
+                                "PDF guardado localmente y en la nube."
+                        }
+                        _events.emit(ReportsUiEvent.ShowSnackbar(msg, isLong = true))
+                    } else {
+                        _events.emit(
+                            ReportsUiEvent.ShowSnackbar(
+                                message = "PDF guardado localmente.",
+                                isLong = true
+                            )
+                        )
                     }
 
-                    _events.emit(
-                        ReportsUiEvent.ShowSnackbar(
-                            message = "PDF guardado correctamente.",
-                            isLong = true
-                        )
-                    )
                     _events.emit(
                         ReportsUiEvent.RequestPdfSavedNotification(
                             company = state.company,
@@ -195,6 +221,107 @@ class ReportsViewModel(
                 }
             )
         }
+    }
+
+    private fun exportPdfToCloudOnly() {
+        val state = _uiState.value
+        val report = state.report ?: return
+        val fileName = buildSuggestedPdfFileName(state.company)
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+
+            val bytesResult = withContext(ioDispatcher) {
+                runCatching { generatePdfBytes(state, report) }
+            }
+
+            bytesResult.fold(
+                onSuccess = { pdfBytes ->
+                    repository.stagePdfForCloudSync(
+                        fileName = fileName,
+                        pdfBytes = pdfBytes,
+                        company = state.company,
+                        period = state.period
+                    )
+                    val syncResult = repository.syncWithCloud()
+                    _uiState.update { it.copy(isExporting = false) }
+
+                    when (syncResult) {
+                        CloudSyncResult.NotConfigured -> {
+                            _events.emit(
+                                ReportsUiEvent.ShowSnackbar(
+                                    message = "La sincronización en la nube no está configurada.",
+                                    isLong = true
+                                )
+                            )
+                        }
+
+                        is CloudSyncResult.NetworkError -> {
+                            _events.emit(
+                                ReportsUiEvent.ShowSnackbar(
+                                    message = "Sin conexión: el PDF quedó en cola y se subirá a la nube al reconectar.",
+                                    isLong = true
+                                )
+                            )
+                        }
+
+                        is CloudSyncResult.HttpError -> {
+                            _events.emit(
+                                ReportsUiEvent.ShowSnackbar(
+                                    message = "Error al subir a la nube (HTTP ${syncResult.code}). Quedó en cola para reintento.",
+                                    isLong = true
+                                )
+                            )
+                        }
+
+                        else -> {
+                            _events.emit(
+                                ReportsUiEvent.ShowSnackbar(
+                                    message = "PDF guardado en la nube correctamente.",
+                                    isLong = true
+                                )
+                            )
+                            _events.emit(
+                                ReportsUiEvent.RequestPdfSavedNotification(
+                                    company = state.company,
+                                    period = state.period,
+                                    elaboratedBy = state.elaboratedBy,
+                                    authorizedBy = state.authorizedBy,
+                                    locationLabel = state.locationLabel
+                                )
+                            )
+                        }
+                    }
+                },
+                onFailure = { ex ->
+                    _uiState.update { it.copy(isExporting = false) }
+                    _events.emit(
+                        ReportsUiEvent.ShowSnackbar(
+                            message = "No se pudo generar el PDF: " +
+                                (ex.localizedMessage ?: "error interno"),
+                            isLong = true
+                        )
+                    )
+                }
+            )
+        }
+    }
+
+    private fun generatePdfBytes(
+        state: ReportsUiState,
+        report: FinancialReport
+    ): ByteArray {
+        val buffer = ByteArrayOutputStream()
+        pdfReportWriter.write(
+            output = buffer,
+            company = state.company,
+            period = state.period,
+            report = report,
+            elaboratedBy = state.elaboratedBy,
+            authorizedBy = state.authorizedBy,
+            locationLabel = state.locationLabel
+        )
+        return buffer.toByteArray()
     }
 
     fun markNotificationPending() {
@@ -256,8 +383,106 @@ class ReportsViewModel(
 
                 is CloudMediaListResult.Success -> {
                     cachedCloudPdfs = result.items
-                    _events.emit(ReportsUiEvent.ShowCloudPdfsDialog(result.items))
+                    _events.emit(
+                        ReportsUiEvent.ShowCloudPdfsDialog(
+                            items = result.items,
+                            canDelete = _uiState.value.canEdit
+                        )
+                    )
                 }
+            }
+        }
+    }
+
+    fun onDeleteCloudPdfRequested(pdfId: String, fileName: String) {
+        if (!ensureCanDeleteCloudPdf()) return
+        _events.tryEmit(ReportsUiEvent.ShowConfirmDeleteCloudPdfDialog(pdfId, fileName))
+    }
+
+    fun onDeleteAllCloudPdfsRequested() {
+        if (!ensureCanDeleteCloudPdf()) return
+        _events.tryEmit(ReportsUiEvent.ShowConfirmDeleteCloudPdfDialog(null, null))
+    }
+
+    fun confirmDeleteCloudPdf(pdfId: String) {
+        if (!ensureCanDeleteCloudPdf()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCloudPdfs = true) }
+            val result = repository.deleteCloudPdf(pdfId)
+            _uiState.update { it.copy(isLoadingCloudPdfs = false) }
+            handleCloudDeleteResult(
+                result = result,
+                successMessage = "PDF eliminado de la nube.",
+                onSuccess = {
+                    cachedCloudPdfs = cachedCloudPdfs.filterNot { it.id == pdfId }
+                }
+            )
+        }
+    }
+
+    fun confirmDeleteAllCloudPdfs() {
+        if (!ensureCanDeleteCloudPdf()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCloudPdfs = true) }
+            val result = repository.deleteAllCloudPdfs()
+            _uiState.update { it.copy(isLoadingCloudPdfs = false) }
+            handleCloudDeleteResult(
+                result = result,
+                successMessage = "Todos los PDFs de la nube fueron eliminados.",
+                onSuccess = {
+                    cachedCloudPdfs = emptyList()
+                }
+            )
+        }
+    }
+
+    private fun ensureCanDeleteCloudPdf(): Boolean {
+        if (_uiState.value.canEdit) return true
+        _events.tryEmit(
+            ReportsUiEvent.ShowSnackbar(
+                message = "Modo Revisor: solo lectura. Cambia al rol Contador para eliminar PDFs.",
+                isLong = true
+            )
+        )
+        return false
+    }
+
+    private suspend fun handleCloudDeleteResult(
+        result: CloudPushResult,
+        successMessage: String,
+        onSuccess: () -> Unit
+    ) {
+        when (result) {
+            CloudPushResult.Success -> {
+                onSuccess()
+                _events.emit(ReportsUiEvent.ShowSnackbar(successMessage))
+            }
+
+            CloudPushResult.NotConfigured -> {
+                _events.emit(
+                    ReportsUiEvent.ShowSnackbar(
+                        "La sincronización en la nube no está configurada.",
+                        isLong = true
+                    )
+                )
+            }
+
+            is CloudPushResult.NetworkError -> {
+                _events.emit(
+                    ReportsUiEvent.ShowSnackbar(
+                        "Sin conexión a internet para borrar PDFs de la nube.",
+                        isLong = true
+                    )
+                )
+            }
+
+            is CloudPushResult.HttpError -> {
+                _events.emit(
+                    ReportsUiEvent.ShowSnackbar(
+                        "No se pudo eliminar de la nube (HTTP ${result.code}).",
+                        isLong = true
+                    )
+                )
             }
         }
     }

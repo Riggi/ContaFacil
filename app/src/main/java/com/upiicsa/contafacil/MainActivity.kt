@@ -41,6 +41,7 @@ import com.upiicsa.contafacil.data.repository.SyncState
 import com.upiicsa.contafacil.domain.UserRole
 import com.upiicsa.contafacil.ui.dialogs.CloudPdfsDialogFragment
 import com.upiicsa.contafacil.ui.dialogs.ConfirmClearReportDialogFragment
+import com.upiicsa.contafacil.ui.dialogs.ConfirmDeleteCloudPdfDialogFragment
 import com.upiicsa.contafacil.ui.dialogs.ConfirmRemoveAccountDialogFragment
 import com.upiicsa.contafacil.ui.dialogs.CustomAccountDialogFragment
 import com.upiicsa.contafacil.ui.dialogs.LocationPermissionDeniedDialogFragment
@@ -377,9 +378,35 @@ class MainActivity : AppCompatActivity() {
             CloudPdfsDialogFragment.REQUEST_KEY,
             this
         ) { _, bundle ->
+            val action = bundle.getString(CloudPdfsDialogFragment.RESULT_ACTION)
             val pdfId = bundle.getString(CloudPdfsDialogFragment.RESULT_PDF_ID).orEmpty()
-            if (pdfId.isNotBlank()) {
-                viewModel.onCloudPdfSelected(pdfId, cacheDir)
+            val fileName = bundle.getString(CloudPdfsDialogFragment.RESULT_FILE_NAME).orEmpty()
+
+            when (action) {
+                CloudPdfsDialogFragment.ACTION_OPEN -> {
+                    if (pdfId.isNotBlank()) viewModel.onCloudPdfSelected(pdfId, cacheDir)
+                }
+
+                CloudPdfsDialogFragment.ACTION_DELETE_ONE -> {
+                    if (pdfId.isNotBlank()) viewModel.onDeleteCloudPdfRequested(pdfId, fileName)
+                }
+
+                CloudPdfsDialogFragment.ACTION_DELETE_ALL -> {
+                    viewModel.onDeleteAllCloudPdfsRequested()
+                }
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(
+            ConfirmDeleteCloudPdfDialogFragment.REQUEST_KEY,
+            this
+        ) { _, bundle ->
+            val deleteAll = bundle.getBoolean(ConfirmDeleteCloudPdfDialogFragment.RESULT_DELETE_ALL, false)
+            val pdfId = bundle.getString(ConfirmDeleteCloudPdfDialogFragment.RESULT_PDF_ID).orEmpty()
+            if (deleteAll) {
+                viewModel.confirmDeleteAllCloudPdfs()
+            } else if (pdfId.isNotBlank()) {
+                viewModel.confirmDeleteCloudPdf(pdfId)
             }
         }
 
@@ -629,8 +656,15 @@ class MainActivity : AppCompatActivity() {
 
             is MainUiEvent.ShowCloudPdfsDialog -> {
                 if (supportFragmentManager.findFragmentByTag(CloudPdfsDialogFragment.TAG) == null) {
-                    CloudPdfsDialogFragment.newInstance(event.items)
+                    CloudPdfsDialogFragment.newInstance(event.items, event.canDelete)
                         .show(supportFragmentManager, CloudPdfsDialogFragment.TAG)
+                }
+            }
+
+            is MainUiEvent.ShowConfirmDeleteCloudPdfDialog -> {
+                if (supportFragmentManager.findFragmentByTag(ConfirmDeleteCloudPdfDialogFragment.TAG) == null) {
+                    ConfirmDeleteCloudPdfDialogFragment.newInstance(event.pdfId, event.fileName)
+                        .show(supportFragmentManager, ConfirmDeleteCloudPdfDialogFragment.TAG)
                 }
             }
 

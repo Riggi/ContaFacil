@@ -25,6 +25,9 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.snackbar.Snackbar
 import com.upiicsa.contafacil.notifications.ReportNotificationHelper
 import com.upiicsa.contafacil.ui.dialogs.CloudPdfsDialogFragment
+import com.upiicsa.contafacil.ui.dialogs.ConfirmDeleteCloudPdfDialogFragment
+import com.upiicsa.contafacil.ui.dialogs.PdfExportDestination
+import com.upiicsa.contafacil.ui.dialogs.PdfExportDestinationDialogFragment
 import com.upiicsa.contafacil.ui.dialogs.PdfViewerDialogFragment
 import com.upiicsa.contafacil.ui.reports.ReportsUiEvent
 import com.upiicsa.contafacil.ui.reports.ReportsUiState
@@ -103,12 +106,48 @@ class ReportsActivity : AppCompatActivity() {
         }
 
         supportFragmentManager.setFragmentResultListener(
+            PdfExportDestinationDialogFragment.REQUEST_KEY,
+            this
+        ) { _, bundle ->
+            val destination = PdfExportDestination.fromStored(
+                bundle.getString(PdfExportDestinationDialogFragment.RESULT_DESTINATION)
+            )
+            viewModel.onExportDestinationSelected(destination)
+        }
+
+        supportFragmentManager.setFragmentResultListener(
             CloudPdfsDialogFragment.REQUEST_KEY,
             this
         ) { _, bundle ->
+            val action = bundle.getString(CloudPdfsDialogFragment.RESULT_ACTION)
             val pdfId = bundle.getString(CloudPdfsDialogFragment.RESULT_PDF_ID).orEmpty()
-            if (pdfId.isNotBlank()) {
-                viewModel.onCloudPdfSelected(pdfId, cacheDir)
+            val fileName = bundle.getString(CloudPdfsDialogFragment.RESULT_FILE_NAME).orEmpty()
+
+            when (action) {
+                CloudPdfsDialogFragment.ACTION_OPEN -> {
+                    if (pdfId.isNotBlank()) viewModel.onCloudPdfSelected(pdfId, cacheDir)
+                }
+
+                CloudPdfsDialogFragment.ACTION_DELETE_ONE -> {
+                    if (pdfId.isNotBlank()) viewModel.onDeleteCloudPdfRequested(pdfId, fileName)
+                }
+
+                CloudPdfsDialogFragment.ACTION_DELETE_ALL -> {
+                    viewModel.onDeleteAllCloudPdfsRequested()
+                }
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(
+            ConfirmDeleteCloudPdfDialogFragment.REQUEST_KEY,
+            this
+        ) { _, bundle ->
+            val deleteAll = bundle.getBoolean(ConfirmDeleteCloudPdfDialogFragment.RESULT_DELETE_ALL, false)
+            val pdfId = bundle.getString(ConfirmDeleteCloudPdfDialogFragment.RESULT_PDF_ID).orEmpty()
+            if (deleteAll) {
+                viewModel.confirmDeleteAllCloudPdfs()
+            } else if (pdfId.isNotBlank()) {
+                viewModel.confirmDeleteCloudPdf(pdfId)
             }
         }
 
@@ -168,6 +207,13 @@ class ReportsActivity : AppCompatActivity() {
 
     private fun handleUiEvent(event: ReportsUiEvent) {
         when (event) {
+            ReportsUiEvent.ShowPdfExportDestinationDialog -> {
+                if (supportFragmentManager.findFragmentByTag(PdfExportDestinationDialogFragment.TAG) == null) {
+                    PdfExportDestinationDialogFragment.newInstance()
+                        .show(supportFragmentManager, PdfExportDestinationDialogFragment.TAG)
+                }
+            }
+
             is ReportsUiEvent.LaunchCreatePdf -> {
                 try {
                     createPdfLauncher.launch(event.suggestedFileName)
@@ -187,8 +233,15 @@ class ReportsActivity : AppCompatActivity() {
 
             is ReportsUiEvent.ShowCloudPdfsDialog -> {
                 if (supportFragmentManager.findFragmentByTag(CloudPdfsDialogFragment.TAG) == null) {
-                    CloudPdfsDialogFragment.newInstance(event.items)
+                    CloudPdfsDialogFragment.newInstance(event.items, event.canDelete)
                         .show(supportFragmentManager, CloudPdfsDialogFragment.TAG)
+                }
+            }
+
+            is ReportsUiEvent.ShowConfirmDeleteCloudPdfDialog -> {
+                if (supportFragmentManager.findFragmentByTag(ConfirmDeleteCloudPdfDialogFragment.TAG) == null) {
+                    ConfirmDeleteCloudPdfDialogFragment.newInstance(event.pdfId, event.fileName)
+                        .show(supportFragmentManager, ConfirmDeleteCloudPdfDialogFragment.TAG)
                 }
             }
 

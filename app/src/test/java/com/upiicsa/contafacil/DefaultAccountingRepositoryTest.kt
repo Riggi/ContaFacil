@@ -227,6 +227,14 @@ class DefaultAccountingRepositoryTest {
         assertTrue(mediaList is CloudMediaListResult.Success)
         assertEquals(2, (mediaList as CloudMediaListResult.Success).items.size)
 
+        // Borrar un PDF individual y luego borrar todos
+        val firstId = mediaList.items.first().id
+        assertEquals(CloudPushResult.Success, repo.deleteCloudPdf(firstId))
+        assertEquals(1, (repo.fetchCloudPdfs() as CloudMediaListResult.Success).items.size)
+
+        assertEquals(CloudPushResult.Success, repo.deleteAllCloudPdfs())
+        assertTrue((repo.fetchCloudPdfs() as CloudMediaListResult.Success).items.isEmpty())
+
         // Validar cuadre contable de los 50 registros sincronizados
         val report = AccountingCalculator.calculate(cloud.storedPayload!!.entries)
         assertEquals(250_000L, report.position.totalAssetsCents)
@@ -484,6 +492,20 @@ class DefaultAccountingRepositoryTest {
             if (!configured) return CloudMediaListResult.NotConfigured
             if (simulateOffline) return CloudMediaListResult.NetworkError("Modo avión")
             return CloudMediaListResult.Success(uploadedMediaList.toList())
+        }
+
+        override suspend fun deletePdfMedia(workspaceId: String, mediaId: String): CloudPushResult {
+            if (!configured) return CloudPushResult.NotConfigured
+            if (simulateOffline) return CloudPushResult.NetworkError("Modo avión")
+            uploadedMediaList.removeAll { it.id == mediaId }
+            return CloudPushResult.Success
+        }
+
+        override suspend fun deleteAllPdfMedia(workspaceId: String): CloudPushResult {
+            if (!configured) return CloudPushResult.NotConfigured
+            if (simulateOffline) return CloudPushResult.NetworkError("Modo avión")
+            uploadedMediaList.clear()
+            return CloudPushResult.Success
         }
     }
 

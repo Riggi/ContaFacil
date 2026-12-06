@@ -60,6 +60,8 @@ interface AccountingRepository {
     )
 
     suspend fun fetchCloudPdfs(): CloudMediaListResult
+    suspend fun deleteCloudPdf(pdfId: String): CloudPushResult
+    suspend fun deleteAllCloudPdfs(): CloudPushResult
     suspend fun syncWithCloud(): CloudSyncResult
 }
 
@@ -233,6 +235,30 @@ class DefaultAccountingRepository(
             cloudSyncDataSource.configuredWorkspaceId()
         )
         return cloudSyncDataSource.fetchPdfMediaList(workspaceId)
+    }
+
+    override suspend fun deleteCloudPdf(pdfId: String): CloudPushResult {
+        if (!cloudSyncDataSource.isConfigured()) {
+            return CloudPushResult.NotConfigured
+        }
+        ensureMigrated()
+        val workspaceId = preferencesStore.ensureWorkspaceId(
+            cloudSyncDataSource.configuredWorkspaceId()
+        )
+        localPdfMediaStore?.removePendingPdf(pdfId)
+        return cloudSyncDataSource.deletePdfMedia(workspaceId, pdfId)
+    }
+
+    override suspend fun deleteAllCloudPdfs(): CloudPushResult {
+        if (!cloudSyncDataSource.isConfigured()) {
+            return CloudPushResult.NotConfigured
+        }
+        ensureMigrated()
+        val workspaceId = preferencesStore.ensureWorkspaceId(
+            cloudSyncDataSource.configuredWorkspaceId()
+        )
+        localPdfMediaStore?.clearAllPendingPdfs()
+        return cloudSyncDataSource.deleteAllPdfMedia(workspaceId)
     }
 
     override suspend fun syncWithCloud(): CloudSyncResult = syncMutex.withLock {

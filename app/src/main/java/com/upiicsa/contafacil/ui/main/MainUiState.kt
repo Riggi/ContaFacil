@@ -78,7 +78,13 @@ sealed interface MainUiEvent {
     ) : MainUiEvent
 
     data class ShowCloudPdfsDialog(
-        val items: List<CloudPdfMediaPayload>
+        val items: List<CloudPdfMediaPayload>,
+        val canDelete: Boolean
+    ) : MainUiEvent
+
+    data class ShowConfirmDeleteCloudPdfDialog(
+        val pdfId: String?,
+        val fileName: String?
     ) : MainUiEvent
 
     data class OpenCloudPdfViewer(

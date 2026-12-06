@@ -176,6 +176,43 @@ class HttpCloudSyncDataSource(
         }
     }
 
+    override suspend fun deletePdfMedia(workspaceId: String, mediaId: String): CloudPushResult {
+        return executeDelete(buildMediaItemEndpointUrl(workspaceId, mediaId))
+    }
+
+    override suspend fun deleteAllPdfMedia(workspaceId: String): CloudPushResult {
+        return executeDelete(buildMediaListEndpointUrl(workspaceId))
+    }
+
+    private suspend fun executeDelete(endpoint: String): CloudPushResult {
+        if (!config.isConfigured) return CloudPushResult.NotConfigured
+
+        return withContext(Dispatchers.IO) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "DELETE"
+                    connectTimeout = TIMEOUT_MILLIS
+                    readTimeout = TIMEOUT_MILLIS
+                    setRequestProperty("Accept", "application/json")
+                    applyAuthHeader(this)
+                }
+
+                val code = connection.responseCode
+                if (code in 200..299 || code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    CloudPushResult.Success
+                } else {
+                    val errorBody = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    CloudPushResult.HttpError(code, errorBody ?: "HTTP $code")
+                }
+            } catch (ex: IOException) {
+                CloudPushResult.NetworkError(ex.localizedMessage ?: "Error de red")
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
     internal fun buildEndpointUrl(workspaceId: String): String {
         val base = config.baseUrl.trimEnd('/')
         val safeWorkspace = URLEncoder.encode(workspaceId.ifBlank { "default" }, "UTF-8")

@@ -10,12 +10,15 @@ data class ReportsUiState(
     val elaboratedBy: String = "",
     val authorizedBy: String = "",
     val locationLabel: String = "",
+    val canEdit: Boolean = true,
     val report: FinancialReport? = null,
     val isExporting: Boolean = false,
     val isLoadingCloudPdfs: Boolean = false
 )
 
 sealed interface ReportsUiEvent {
+    data object ShowPdfExportDestinationDialog : ReportsUiEvent
+
     data class LaunchCreatePdf(
         val suggestedFileName: String
     ) : ReportsUiEvent
@@ -26,7 +29,13 @@ sealed interface ReportsUiEvent {
     ) : ReportsUiEvent
 
     data class ShowCloudPdfsDialog(
-        val items: List<CloudPdfMediaPayload>
+        val items: List<CloudPdfMediaPayload>,
+        val canDelete: Boolean
+    ) : ReportsUiEvent
+
+    data class ShowConfirmDeleteCloudPdfDialog(
+        val pdfId: String?,
+        val fileName: String?
     ) : ReportsUiEvent
 
     data class OpenCloudPdfViewer(
