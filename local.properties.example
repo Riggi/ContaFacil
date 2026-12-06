@@ -1,0 +1,13 @@
+# Copia o completa estas propiedades en tu archivo local.properties (ignorado por Git).
+sdk.dir=C\:\\Users\\TU_USUARIO\\AppData\\Local\\Android\\Sdk
+
+# Sincronización en nube (Firebase Realtime Database o API REST)
+esrsf.cloudSyncBaseUrl=https://esrsf-nube-default-rtdb.firebaseio.com
+esrsf.cloudSyncWorkspaceId=equipo_esrsf
+# esrsf.cloudSyncApiKey=OPCIONAL_TOKEN
+
+# Firma digital para compilación release (.apk y .aab)
+# esrsf.keystoreFile=keystore/esrsf-release.jks
+# esrsf.keystorePassword=CAMBIAR_PASSWORD
+# esrsf.keyAlias=esrsf_release
+# esrsf.keyPassword=CAMBIAR_PASSWORD
