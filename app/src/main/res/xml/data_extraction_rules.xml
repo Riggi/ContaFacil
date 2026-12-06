@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="conta_facil.db" />
+        <include domain="file" path="datastore/conta_facil_preferences.preferences_pb" />
+        <include domain="file" path="reports/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="conta_facil.db" />
+        <include domain="file" path="datastore/conta_facil_preferences.preferences_pb" />
+        <include domain="file" path="reports/" />
+    </device-transfer>
+</data-extraction-rules>
