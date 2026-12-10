@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.upiicsa.contafacil.ReportsActivity
+import com.upiicsa.contafacil.util.AppLog
 
 object ReportNotificationHelper {
 
@@ -66,6 +67,7 @@ object ReportNotificationHelper {
             NotificationManagerCompat
                 .from(appContext)
                 .notify(NOTIFICATION_ID, notification)
+            AppLog.i("NOTIF", "Notificación local enviada en canal '$CHANNEL_ID' para '$company'")
         }
     }
 }

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import com.upiicsa.contafacil.util.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -47,6 +48,7 @@ class AndroidLocationProvider(
 
     override suspend fun captureCurrentLocation(): LocationCaptureResult {
         if (!hasLocationPermission()) {
+            AppLog.w("GPS", "Permiso de ubicación no concedido -> PermissionMissing")
             return LocationCaptureResult.PermissionMissing
         }
 
@@ -55,6 +57,7 @@ class AndroidLocationProvider(
 
         val enabledProviders = resolveEnabledProviders(locationManager)
         if (enabledProviders.isEmpty()) {
+            AppLog.w("GPS", "Proveedores de ubicación desactivados en el dispositivo")
             return LocationCaptureResult.ProviderDisabled
         }
 
@@ -68,6 +71,7 @@ class AndroidLocationProvider(
             latitude = freshLocation.latitude,
             longitude = freshLocation.longitude
         )
+        AppLog.i("GPS", "Coordenadas capturadas (provider=${freshLocation.provider}): $label")
 
         return LocationCaptureResult.Success(
             latitude = freshLocation.latitude,

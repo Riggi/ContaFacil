@@ -17,6 +17,7 @@ import com.upiicsa.contafacil.data.local.toDomain
 import com.upiicsa.contafacil.data.local.toEntity
 import com.upiicsa.contafacil.domain.SessionData
 import com.upiicsa.contafacil.domain.UserRole
+import com.upiicsa.contafacil.util.AppLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -156,6 +157,7 @@ class DefaultAccountingRepository(
             authorizedBy = authorizedBy,
             updatedAtMillis = clock()
         )
+        AppLog.i("DB", "DataStore metadatos actualizados (empresa='$company', periodo='$period')")
         markPendingAndScheduleSync()
     }
 
@@ -169,12 +171,14 @@ class DefaultAccountingRepository(
             locationLabel = trimmed,
             updatedAtMillis = clock()
         )
+        AppLog.i("GPS", "DataStore sede GPS guardada: '$trimmed'")
         markPendingAndScheduleSync()
     }
 
     override suspend fun updateUserRole(role: UserRole) {
         ensureMigrated()
         preferencesStore.updateUserRole(role)
+        AppLog.i("ROLE", "DataStore rol activo guardado: ${role.name}")
     }
 
     override suspend fun addAccount(entry: AccountEntry) {
@@ -188,6 +192,7 @@ class DefaultAccountingRepository(
             )
         )
         preferencesStore.touchUpdatedAt(now)
+        AppLog.i("DB", "Room INSERT cuenta='${entry.accountName}' rol=${entry.role.name} centavos=${entry.amountCents}")
         markPendingAndScheduleSync()
     }
 
@@ -196,6 +201,7 @@ class DefaultAccountingRepository(
         val now = clock()
         accountEntryDao.deleteById(entryId)
         preferencesStore.touchUpdatedAt(now)
+        AppLog.i("DB", "Room DELETE cuenta id=$entryId")
         markPendingAndScheduleSync()
     }
 
@@ -205,6 +211,7 @@ class DefaultAccountingRepository(
         accountEntryDao.deleteAll()
         preferencesStore.clearSession(now)
         localPdfMediaStore?.clearAllPendingPdfs()
+        AppLog.i("DB", "Room + DataStore + cola PDF limpiados")
         markPendingAndScheduleSync()
     }
 
@@ -223,6 +230,7 @@ class DefaultAccountingRepository(
             company = company,
             period = period
         )
+        AppLog.i("OFFLINE", "PDF encolado para nube: '$fileName' (${pdfBytes.size} bytes)")
         markPendingAndScheduleSync()
     }
 
@@ -283,11 +291,13 @@ class DefaultAccountingRepository(
 
             is CloudFetchResult.NetworkError -> {
                 _syncState.value = SyncState.PENDING_SYNC
+                AppLog.w("SYNC", "Sin red durante GET sesión -> estado PENDING_SYNC (${remoteResult.message})")
                 return@withLock CloudSyncResult.NetworkError(remoteResult.message)
             }
 
             is CloudFetchResult.HttpError -> {
                 _syncState.value = SyncState.ERROR
+                AppLog.w("SYNC", "Error HTTP ${remoteResult.code} durante GET sesión")
                 return@withLock CloudSyncResult.HttpError(remoteResult.code, remoteResult.message)
             }
 
@@ -359,6 +369,7 @@ class DefaultAccountingRepository(
         }
 
         _syncState.value = SyncState.SYNCED
+        AppLog.i("SYNC", "Sincronización completada -> estado SYNCED (resultado=${sessionResult::class.simpleName}, workspace=$workspaceId)")
         sessionResult
     }
 
@@ -378,6 +389,7 @@ class DefaultAccountingRepository(
                 CloudPushResult.NotConfigured -> return null
                 CloudPushResult.Success -> {
                     localPdfMediaStore?.removePendingPdf(pendingPdf.id)
+                    AppLog.i("SYNC", "PDF encolado subido y retirado de cola local: '${pendingPdf.fileName}'")
                 }
 
                 is CloudPushResult.NetworkError -> {
@@ -416,6 +428,7 @@ class DefaultAccountingRepository(
     private fun markPendingAndScheduleSync() {
         if (cloudSyncDataSource.isConfigured()) {
             _syncState.value = SyncState.PENDING_SYNC
+            AppLog.i("SYNC", "Cambio local guardado -> estado PENDING_SYNC (WorkManager encolado)")
             cloudSyncScheduler.enqueueImmediateSync()
         } else {
             _syncState.value = SyncState.LOCAL_ONLY

@@ -316,6 +316,28 @@ class ViewModelsTest {
         collectJob.cancel()
     }
 
+    @Test
+    fun mainViewModelManualSyncNowReportsCloudStatus() = runTest {
+        val repo = InMemoryAccountingRepository()
+        val viewModel = MainViewModel(repo)
+        val events = mutableListOf<MainUiEvent>()
+        val collectJob = launch {
+            viewModel.events.collect { events.add(it) }
+        }
+        advanceUntilIdle()
+
+        viewModel.syncNow()
+        advanceUntilIdle()
+        assertTrue(events.any { it is MainUiEvent.ShowSnackbar && it.message.contains("sincronizados") })
+
+        repo.nextSyncResult = CloudSyncResult.NetworkError("Modo avión")
+        viewModel.syncNow()
+        advanceUntilIdle()
+        assertTrue(events.any { it is MainUiEvent.ShowSnackbar && it.message.contains("Sin conexión") })
+
+        collectJob.cancel()
+    }
+
     private class InMemoryAccountingRepository(
         initial: SessionData = SessionData()
     ) : AccountingRepository {
@@ -327,6 +349,7 @@ class ViewModelsTest {
         var lastStagedPdfName: String? = null
         var lastStagedPdfBytes: ByteArray? = null
         val cloudPdfs = mutableListOf<CloudPdfMediaPayload>()
+        var nextSyncResult: CloudSyncResult = CloudSyncResult.PushedLocal(1_000L)
 
         override suspend fun ensureMigrated() = Unit
         override suspend fun getSessionSnapshot(): SessionData = session.value
@@ -401,6 +424,6 @@ class ViewModelsTest {
             return CloudPushResult.Success
         }
 
-        override suspend fun syncWithCloud(): CloudSyncResult = CloudSyncResult.PushedLocal(1_000L)
+        override suspend fun syncWithCloud(): CloudSyncResult = nextSyncResult
     }
 }

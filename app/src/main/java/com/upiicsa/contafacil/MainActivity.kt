@@ -326,6 +326,10 @@ class MainActivity : AppCompatActivity() {
         btnLimpiar.setOnClickListener {
             viewModel.onClearAllClicked()
         }
+
+        tvEstadoSincronizacion.setOnClickListener {
+            viewModel.syncNow()
+        }
     }
 
     private fun setupDialogResultListeners() {

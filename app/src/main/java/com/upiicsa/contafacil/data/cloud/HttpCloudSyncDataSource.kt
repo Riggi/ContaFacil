@@ -1,5 +1,6 @@
 package com.upiicsa.contafacil.data.cloud
 
+import com.upiicsa.contafacil.util.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -41,6 +42,7 @@ class HttpCloudSyncDataSource(
                 }
 
                 val code = connection.responseCode
+                AppLog.i("CLOUD", "GET ${sanitizeEndpoint(endpoint)} -> HTTP $code (sesión)")
                 when {
                     code == HttpURLConnection.HTTP_NOT_FOUND -> CloudFetchResult.NotFound
                     code in 200..299 -> {
@@ -88,6 +90,7 @@ class HttpCloudSyncDataSource(
                 }
 
                 val code = connection.responseCode
+                AppLog.i("CLOUD", "PUT ${sanitizeEndpoint(endpoint)} -> HTTP $code (${payload.entries.size} cuentas)")
                 if (code in 200..299) {
                     CloudPushResult.Success
                 } else {
@@ -124,6 +127,7 @@ class HttpCloudSyncDataSource(
                 }
 
                 val code = connection.responseCode
+                AppLog.i("CLOUD", "PUT ${sanitizeEndpoint(endpoint)} -> HTTP $code (PDF '${payload.fileName}', ${payload.sizeBytes} bytes)")
                 if (code in 200..299) {
                     CloudPushResult.Success
                 } else {
@@ -154,6 +158,7 @@ class HttpCloudSyncDataSource(
                 }
 
                 val code = connection.responseCode
+                AppLog.i("CLOUD", "GET ${sanitizeEndpoint(endpoint)} -> HTTP $code (lista PDFs)")
                 when {
                     code == HttpURLConnection.HTTP_NOT_FOUND ->
                         CloudMediaListResult.Success(emptyList())
@@ -199,6 +204,7 @@ class HttpCloudSyncDataSource(
                 }
 
                 val code = connection.responseCode
+                AppLog.i("CLOUD", "DELETE ${sanitizeEndpoint(endpoint)} -> HTTP $code")
                 if (code in 200..299 || code == HttpURLConnection.HTTP_NOT_FOUND) {
                     CloudPushResult.Success
                 } else {
@@ -267,6 +273,9 @@ class HttpCloudSyncDataSource(
             connection.setRequestProperty("Authorization", "Bearer ${config.apiKey}")
         }
     }
+
+    private fun sanitizeEndpoint(endpoint: String): String =
+        endpoint.substringBefore('?')
 
     private fun isFirebaseRealtimeUrl(url: String): Boolean {
         val lower = url.lowercase()

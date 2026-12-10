@@ -10,6 +10,7 @@ import com.upiicsa.contafacil.Money
 import com.upiicsa.contafacil.data.cloud.CloudMediaListResult
 import com.upiicsa.contafacil.data.cloud.CloudPdfMediaPayload
 import com.upiicsa.contafacil.data.cloud.CloudPushResult
+import com.upiicsa.contafacil.data.cloud.CloudSyncResult
 import com.upiicsa.contafacil.data.repository.AccountingRepository
 import com.upiicsa.contafacil.domain.AccountCatalogSearch
 import com.upiicsa.contafacil.domain.SessionData
@@ -80,6 +81,40 @@ class MainViewModel(
         lastForegroundSyncRequestMillis = now
         viewModelScope.launch {
             repository.syncWithCloud()
+        }
+    }
+
+    fun syncNow() {
+        lastForegroundSyncRequestMillis = System.currentTimeMillis()
+        viewModelScope.launch {
+            when (val result = repository.syncWithCloud()) {
+                is CloudSyncResult.PushedLocal ->
+                    _events.emit(MainUiEvent.ShowSnackbar("Cambios locales sincronizados con la nube."))
+
+                is CloudSyncResult.PulledRemote ->
+                    _events.emit(MainUiEvent.ShowSnackbar("Datos actualizados desde la nube."))
+
+                is CloudSyncResult.UpToDate ->
+                    _events.emit(MainUiEvent.ShowSnackbar("Respaldo en la nube al día."))
+
+                is CloudSyncResult.NetworkError ->
+                    _events.emit(
+                        MainUiEvent.ShowSnackbar(
+                            "Sin conexión: los datos permanecen guardados localmente.",
+                            isLong = true
+                        )
+                    )
+
+                is CloudSyncResult.HttpError ->
+                    _events.emit(
+                        MainUiEvent.ShowSnackbar(
+                            "No se pudo sincronizar (HTTP ${result.code}).",
+                            isLong = true
+                        )
+                    )
+
+                CloudSyncResult.NotConfigured -> Unit
+            }
         }
     }
 
